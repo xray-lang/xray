@@ -395,8 +395,10 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
     }
     *has_error_channel=error!=XR_XIR_NEVER;
     if (!source_local_error(ctx,node,error)) return false;
-    /* The body of a bound interface method is this one call, which no expression wrote. */
-    if (op->op==XR_XIR_CALL_REQUIREMENT && (!ctx->active_expression || ctx->active_expression->owner!=ctx->function)) {
+    /* A bound requirement and its dispatch witness each forward a single
+     * call, including its error, without a source expression around it. */
+    if ((op->op == XR_XIR_CALL_REQUIREMENT || class_method != UINT32_MAX) &&
+        (!ctx->active_expression || ctx->active_expression->owner != ctx->function)) {
         *propagates=source_local_forwards(&ctx->types,error,ctx->functions[ctx->function].error_type);
         return true;
     }

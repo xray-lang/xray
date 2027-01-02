@@ -1,0 +1,9 @@
+interface Source { read(k: i64) -> i64 }
+class Fixed implements Source {
+    read(k: i64) -> i64 { return 40 + k }
+}
+fn use<T: Source>(obj: T) -> i64 {
+    const f = obj.read
+    return obj.read(1) + f(2)
+}
+print(use(Fixed()))

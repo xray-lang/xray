@@ -1,0 +1,18 @@
+import { Probe, Fault, report } from "./_calls"
+class Base implements Probe {
+    read(n: i64) -> i64 { return n }
+    check() throws(Fault) -> i64 { return 1 }
+    suspend fn waitFor() -> i64 { return 2 }
+    rows() -> Iterator<i64> { yield 3 }
+    tagged<U>(tag: U) -> i64 { return this.read(4) }
+}
+
+class Derived extends Base {
+    override read(n: i64) -> i64 { return super.read(n) + 10 }
+    override check() throws(Fault) -> i64 { throw Fault.Rejected }
+    override waitFor() -> i64 { Task.yieldNow(); return 12 }
+    override rows() -> Iterator<i64> { yield 13 }
+}
+const obj: Base = Derived()
+report(obj)
+report(Base())

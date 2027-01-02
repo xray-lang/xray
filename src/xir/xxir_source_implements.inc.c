@@ -303,11 +303,29 @@ static bool source_implementations_bind(SourceContext *ctx) {
     /* Only the declared prefix exists here. Closure and entry producers fill
      * their reserved rows before the common checker admits the full module. */
     module.function_count = ctx->first_closure;
+    XrXirConstraintSite site = {0};
+    status = xr_xir_compile_declaration_value_constraints_verify(&ctx->compile, &module, &site);
+    if (status != XR_XIR_OK) return source_declaration_failure(ctx,&module,&site,status,"declaration type obligations failed");
+    ctx->implementations_ready = true; return true;
+}
+
+/* A generator participates in dispatch through its factory. Check overrides
+ * once those factories own the visible names and default arguments. */
+static bool source_class_overrides(SourceContext *ctx, uint32_t **witnesses) {
+    XrXirDeclarations declarations;
+    XrXirModule module = source_module_view(ctx, &declarations);
+    XrXirStatus status;
     for (uint32_t f = 0; f < module.function_count; ++f) {
-        XrXirFunctionIdentity *identity = &ctx->identities[f];
+        if (!(f % 64) && !source_request_poll(ctx, NULL)) return false;
+        const XrXirFunctionIdentity *identity = &ctx->identities[f];
         if (!(identity->promises & XR_XIR_FUNCTION_OVERRIDE) || !identity->nominal_owner) continue;
         SourceName *base = source_overridden_method(ctx, f);
         if (!base) continue;
+        if (ctx->implementations.count) {
+            if (!*witnesses) *witnesses = source_alloc(ctx, module.function_count, sizeof(**witnesses));
+            if (!*witnesses) return false;
+            (*witnesses)[base->index] = UINT32_MAX;
+        }
         /* Defaults end the parameters, so the last one tells about all. */
         const uint32_t fixed = ctx->functions[f].parameter_count - (identity->promises & XR_XIR_FUNCTION_REST ? 1u : 0u);
         const XrXirDefaultBinding *redefined = NULL;
@@ -324,14 +342,72 @@ static bool source_implementations_bind(SourceContext *ctx) {
                 xr_xir_callable_thread_level(xir_thread_flags(ctx->identities[base->index].promises)))
             return source_thread_mismatch(ctx, f, "the method it overrides");
     }
-    XirClassDeclarationSite misfit=XIR_CLASS_DECLARATION_SITE_NONE;
-    XirClassMethodIndex methods={0};
-    status=xir_compile_class_method_index_prepare(&ctx->compile,&module,&methods,ctx->request);
-    if(status==XR_XIR_OK)status=xir_compile_class_declarations_verify(&module,&methods,&misfit,ctx->request);
+    XirClassDeclarationSite misfit = XIR_CLASS_DECLARATION_SITE_NONE;
+    XirClassMethodIndex methods = {0};
+    status = xir_compile_class_method_index_prepare(&ctx->compile, &module, &methods, ctx->request);
+    if (status == XR_XIR_OK) status = xir_compile_class_declarations_verify(&module, &methods, &misfit, ctx->request);
     xir_compile_class_method_index_free(&methods);
-    if(status!=XR_XIR_OK)return source_class_declaration_failure(ctx,&misfit,status);
-    XrXirConstraintSite site = {0};
-    status = xr_xir_compile_declaration_value_constraints_verify(&ctx->compile, &module, &site);
-    if (status != XR_XIR_OK) return source_declaration_failure(ctx,&module,&site,status,"declaration type obligations failed");
-    ctx->implementations_ready = true; return true;
+    return status == XR_XIR_OK || source_class_declaration_failure(ctx, &misfit, status);
+}
+
+/* One witness per overridden slot. The call has the same shape as a written
+ * method call, so both specialization and effect inference can keep using
+ * the implementation table, including when the caller takes a method value. */
+static bool source_dispatch_witness(SourceContext *ctx, uint32_t slot, uint32_t *output) {
+    uint32_t index = ctx->function_count;
+    if (index >= ctx->compile.limits.functions || index >= ctx->function_capacity)
+        return source_fail(ctx, ctx->bodies[slot].node, XR_XIR_BUDGET, "method witness capacity exhausted");
+    const SourceFunction *original = &ctx->bodies[slot];
+    const XrXirFunction *target = &ctx->functions[slot];
+    SourceFunction *body = &ctx->bodies[index];
+    char *name = source_alloc(ctx, 40, 1);
+    if (!name || source_format(ctx, name, 40, "$dispatch%u", slot) != XR_DIAG_OK)
+        return source_fail(ctx, original->node, XR_XIR_BUDGET, "method witness name exhausted");
+    body->node = original->node;
+    body->module = original->module;
+    body->declaration = original->declaration;
+    body->type_owner = original->type_owner;
+    body->parameters = original->parameters;
+    ctx->identities[index] = ctx->identities[slot];
+    ctx->identities[index].promises &= ~XR_XIR_FUNCTION_OVERRIDE;
+    ctx->functions[index] = (XrXirFunction){
+        .name=name, .name_length=(uint32_t)source_text_size(ctx, name),
+        .parameters=target->parameters, .parameter_count=target->parameter_count,
+        .result=target->result, .error_type=target->error_type,
+        .consume_parameters=target->consume_parameters, .consume_parameter_count=target->consume_parameter_count,
+        .escaping_parameters=target->escaping_parameters, .escaping_parameter_count=target->escaping_parameter_count
+    };
+    ++ctx->function_count;
+    ctx->function = index;
+    ctx->module = body->module;
+    ctx->returned = false;
+    SourceName method = {.index=slot, .declaration=original->declaration};
+    SourceValue receiver = {.id=0, .type=target->parameters[0]}, bound;
+    if (!source_class_method_reference(ctx, NULL, receiver, &method, true, &bound) ||
+        !source_requirement_forward(ctx, (XrXirInstruction){.op=XR_XIR_CALL_INDIRECT,
+            .type=target->result, .immediate=bound.id})) return false;
+    *output = index;
+    return true;
+}
+
+static bool source_class_witnesses(SourceContext *ctx) {
+    uint32_t *witnesses = NULL;
+    if (!source_class_overrides(ctx, &witnesses)) return false;
+    if (!witnesses) return true;
+    SourceEmissionScope saved = source_emission_scope(ctx);
+    for (uint32_t r = 0; r < ctx->implementations.count; ++r) {
+        if (!(r % 64) && !source_request_poll(ctx, NULL)) return false;
+        const XrXirImplementation *record = &ctx->implementations.records[r];
+        XrXirImplementationBinding *bindings = (XrXirImplementationBinding *)record->bindings;
+        for (uint32_t b = 0; b < record->binding_count; ++b) {
+            if (b && !(b % 64) && !source_request_poll(ctx, NULL)) return false;
+            uint32_t slot = bindings[b].function;
+            if (!witnesses[slot]) continue;
+            if (witnesses[slot] == UINT32_MAX && !source_dispatch_witness(ctx, slot, &witnesses[slot])) return false;
+            bindings[b].function = witnesses[slot];
+        }
+    }
+    source_emission_restore(ctx, &saved);
+    source_release_private(witnesses);
+    return true;
 }

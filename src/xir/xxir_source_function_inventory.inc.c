@@ -76,7 +76,9 @@ static bool count_closures(SourceNode *node, void *pointer) {
             return source_fail(scan->ctx,node,XR_XIR_BUDGET,"comptime helper capacity exhausted");
         ++scan->comptime;
     }
-    if (source_is_member(scan->ctx, node)) {
+    /* At most one dispatch witness for the method that an override replaces. */
+    if (source_is_member(scan->ctx, node) ||
+        (source_is_method(scan->ctx, node) && (source_definition(scan->ctx, node)->flags & XR_HIR_DEF_OVERRIDE))) {
         if (scan->helpers == UINT32_MAX)
             return source_fail(scan->ctx,node,XR_XIR_BUDGET,"synthetic helper capacity exhausted");
         ++scan->helpers;

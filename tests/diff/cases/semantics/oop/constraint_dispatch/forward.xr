@@ -1,0 +1,16 @@
+@entry(main)
+enum Fault { Rejected }
+interface Sink { main fn write(text: string) throws(Fault) }
+class Plain implements Sink {
+    main fn write(text: string) throws(Fault) { throw Fault.Rejected }
+}
+class Output extends Plain {
+    override main fn write(text: string) { print(text) }
+}
+main fn sample<T: Sink>(sink: T) throws(Fault) {
+    sink.write("direct")
+    const write = sink.write
+    write("indirect")
+}
+const sink: Plain = Output()
+sample(sink)

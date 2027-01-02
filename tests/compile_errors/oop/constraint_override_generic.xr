@@ -1,0 +1,10 @@
+interface Tag { tagged<U>(value: U) -> i64 }
+class Plain implements Tag {
+    tagged<U>(value: U) -> i64 { return 1 }
+}
+class Derived extends Plain {
+    override tagged<U>(value: U) -> i64 { return 2 }
+}
+fn sample<T: Tag>(source: T) -> i64 { return source.tagged(0) }
+const source: Plain = Derived()
+print(sample(source))

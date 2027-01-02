@@ -1177,7 +1177,8 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
     uint32_t first_implicit_stage,last_implicit_stage;
     if (declarations_ready && (!ctx->core_factory || source_core_contract(ctx)) &&
         source_implementations_bind(ctx) && source_derived_comparison_fields(ctx) && source_generator_named_factories(ctx) &&
-        source_class_implicit_stages(ctx,&first_implicit_stage,&last_implicit_stage) && build_bodies(ctx) &&
+        source_class_witnesses(ctx) && source_class_implicit_stages(ctx,&first_implicit_stage,&last_implicit_stage) &&
+        build_bodies(ctx) &&
         source_class_implicit_stages_prepare(ctx,first_implicit_stage,last_implicit_stage) &&
         source_materialization_finish(ctx) && source_check_record_alignments(ctx) &&
         source_applied_fields_all(ctx) && source_class_carriers(ctx) && source_local_errors_finish(ctx) &&

@@ -1,0 +1,8 @@
+interface Meter { read() -> i64 }
+class Plain implements Meter { read() -> i64 { return 0 } }
+class Waits extends Plain {
+    override read() -> i64 { Task.yieldNow(); return 1 }
+}
+fn sample<T: Meter>(m: T) -> i64 { return m.read() }
+const m: Plain = Waits()
+print(sample(m))

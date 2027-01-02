@@ -1,0 +1,40 @@
+// A method with its own type parameters stays static. Its body still calls
+// the implementation of the actual object.
+export enum Fault { Rejected }
+export interface Probe {
+    read(n: i64) -> i64
+    check() throws(Fault) -> i64
+    suspend fn waitFor() -> i64
+    rows() -> Iterator<i64>
+    tagged<U>(tag: U) -> i64
+}
+
+struct Record<T: Probe> {
+    source: T
+    report() {
+        print(this.source.read(1), (try? this.source.check()) ?? -1, this.source.waitFor(),
+            this.source.rows().next(), this.source.tagged(1))
+    }
+}
+
+class Holder<T: Probe & Copyable> {
+    const source: T
+    init(source: T) { this.source = copy source }
+    report() {
+        print(this.source.read(2), (try? this.source.check()) ?? -2, this.source.waitFor(),
+            this.source.rows().next(), this.source.tagged("tag"))
+    }
+}
+
+export fn report<T: Probe & Copyable>(source: T) {
+    print(source.read(0), (try? source.check()) ?? 0, source.waitFor(),
+        source.rows().next(), source.tagged(true))
+    Record<T>{source: copy source}.report()
+    Holder<T>(source).report()
+    const read = source.read
+    const check = source.check
+    const waitFor = source.waitFor
+    const rows = source.rows
+    const tagged = source.tagged<i64>
+    print(read(3), (try? check()) ?? -3, waitFor(), rows().next(), tagged(3))
+}

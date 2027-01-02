@@ -489,8 +489,14 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
                 }
                 if (observe_storable) origin.storable = true;
                 if (!walk.footprint) predecessor = true;
-            } else if (node->callable_opaque || lent) unresolved |= origin.storable ?
-                XIR_EXECUTION_REMAINDER_STORABLE_ENVIRONMENT : XIR_EXECUTION_REMAINDER_OPAQUE;
+            } else {
+                /* Every override binds the same receiver. A library can trace
+                 * that capture even before it knows which method will run. */
+                bool receiver_known = node->open_dispatch && observe_environment && query != EXECUTION_ORIGINS_CALLEES;
+                if ((node->callable_opaque && !receiver_known) || lent)
+                    unresolved |= origin.storable ? XIR_EXECUTION_REMAINDER_STORABLE_ENVIRONMENT :
+                        XIR_EXECUTION_REMAINDER_OPAQUE;
+            }
             for (uint32_t c = node->calls; c != UINT32_MAX && walk.status == XR_XIR_OK; c = roots->call[c].next) {
                 EffectCheckCall call = roots->call[c];
                 if (call.protocol != 1) continue;

@@ -1,0 +1,13 @@
+class Label implements Stringable {
+    toString() -> string { return "base" }
+    other() -> string { return "other" }
+}
+class Detail extends Label {
+    override toString() -> string { return "detail" }
+}
+fn describe<T: Stringable>(value: T) -> string { return value.toString() }
+fn show(label: Label) {
+    print(describe(label), string(label), "<${label}>", label.other())
+}
+show(Label())
+show(Detail())

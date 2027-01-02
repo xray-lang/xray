@@ -2287,7 +2287,10 @@ static bool source_string_conversion(SourceContext *ctx, SourceNode *node, Sourc
     if (status != XR_XIR_OK) return source_fail(ctx, node, status, "Stringable witness selection failed");
     const XrXirTypeNode *receiver = xr_xir_type_node(&ctx->types, input.type);
     SourceName *method = ctx->nominal_methods[receiver->nominal.declaration];
-    while (method && method->index != witness.function) {
+    /* An overridden method and its dispatch witness have different function
+     * indices but share the same source declaration. */
+    uint32_t declaration = ctx->bodies[witness.function].declaration;
+    while (method && method->declaration != declaration) {
         if (!source_request_poll(ctx, node)) return false;
         method = method->next;
     }

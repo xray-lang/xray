@@ -1,0 +1,2 @@
+--> 7:36 E0339
+`size` must never allocate: `size`, which makes a string

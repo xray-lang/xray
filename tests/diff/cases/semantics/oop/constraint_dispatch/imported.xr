@@ -1,0 +1,11 @@
+import { Fault, report } from "./_calls"
+import { Base } from "./_base"
+
+class Derived extends Base {
+    override read(n: i64) -> i64 { return super.read(n) + 10 }
+    override check() throws(Fault) -> i64 { throw Fault.Rejected }
+    override waitFor() -> i64 { Task.yieldNow(); return 12 }
+    override rows() -> Iterator<i64> { yield 13 }
+}
+const obj: Base = Derived()
+report(obj)

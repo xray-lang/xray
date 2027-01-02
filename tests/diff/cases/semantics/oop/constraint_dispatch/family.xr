@@ -1,0 +1,20 @@
+interface Speaker { speak() -> string }
+interface Named { speak() -> string }
+class Animal implements Speaker, Named {
+    speak() -> string { return "animal" }
+}
+class Dog extends Animal {
+    override speak() -> string { return "dog" }
+}
+class Puppy extends Dog {
+    override speak() -> string { return "puppy" }
+}
+
+fn say<T: Speaker>(x: T) -> string { return x.speak() }
+fn later<T: Named & Copyable>(x: T) -> fn() -> string { return (copy x).speak }
+
+const a: Animal = Dog()
+const b: Animal = Puppy()
+const f = later(a)
+print(a.speak(), say(a), f())
+print(b.speak(), say(b), later(b)())

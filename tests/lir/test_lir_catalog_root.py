@@ -457,7 +457,7 @@ def run_cold_stringable(args, work, fixtures):
     shutil.copyfile(fixtures / provider.name, provider)
     shutil.copyfile(args.source_root / "stdlib/time/time.xr", namespace / "time.xr")
     consumer = fixtures / "consumer.xr"
-    expected = b"make\nchild\nmake\n<child>\nrecord\n"
+    expected = b"make\nchild\nmake\n<child>\nrecord\nchild child\nchild\nlocal local\nlocal\n"
     run_warm_ctfe_pair(args, case / "warm", root, provider, consumer, expected)
 
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))

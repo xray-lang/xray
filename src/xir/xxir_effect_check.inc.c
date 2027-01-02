@@ -54,6 +54,7 @@ typedef struct EffectCheckNode {
     uint8_t cell_use, wait;
     bool suspend_seed;
     uint8_t suspend_cause; /* XirWaitCause of the seed */
+    bool open_dispatch; /* A method with a known receiver and an open set of targets. */
     bool nothing; /* A function value that is null. */
     bool task_creation, restricted, conversion, queued, cell_parameter, tuple, contents_value;
     /* The seed is what the body itself does. The rest belongs to the current
@@ -2087,6 +2088,7 @@ static XrXirStatus effect_check_link(EffectCheckBuild *build) {
                 return effect_check_failure_site(build, f, pending->instruction, build->status);
             if (build->module->linkage_kind != XR_XIR_PROGRAM) {
                 roots->node[pending->node].callable_opaque = true;
+                roots->node[pending->node].open_dispatch = true;
                 continue;
             }
             uint32_t index = effect_check_dispatch(build, pending);

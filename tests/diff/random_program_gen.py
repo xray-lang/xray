@@ -1712,6 +1712,27 @@ class Generator:
         place = self.declare(function.returns, x)
         return [Statement([f"const {place.x} = {function.x}({x})"], [f"{place.p} = {function.p}({p})"])]
 
+    def constraint_calls(self) -> Statement:
+        """Compare direct and constrained calls on the same randomly chosen descendant."""
+        x = ["interface Score { score(n: i64) -> i64 }",
+             "class BaseScore implements Score { score(n: i64) -> i64 { return n } }",
+             "fn byScore<T: Score>(obj: T, n: i64) -> i64 { return obj.score(n) }",
+             "fn keptScore<T: Score>(obj: T, n: i64) -> i64 { const f = obj.score; return f(n) }"]
+        parent, score = "BaseScore", 0
+        for level in range(self.rng.randrange(1, 5)):
+            name = f"Score{level}"
+            method = ""
+            if not level or self.chance(0.7):
+                delta = self.rng.randrange(1, 200)
+                score += delta
+                method = f"override score(n: i64) -> i64 {{ return super.score(n) + {delta} }}"
+            x.append(f"class {name} extends {parent} {{ {method} }}")
+            parent = name
+        n = self.rng.randrange(100)
+        x += [f"const scored: BaseScore = {parent}()",
+              f"print(scored.score({n}), byScore(scored, {n}), keptScore(scored, {n}))"]
+        return Statement(x, [f"show('{n + score}', '{n + score}', '{n + score}')"])
+
     def program(self) -> Program:
         heading = self.declare_types()
         values = []
@@ -1750,6 +1771,8 @@ class Generator:
         printed = list(functions)
         self.rng.shuffle(printed)
         heading += [statement for _, statement in self.generics.values()]
+        if self.chance(0.15):
+            entry.insert(0, self.constraint_calls())
         return Program(heading, functions, values, entry, printed, self.types, self.bare)
 
 

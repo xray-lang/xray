@@ -1,0 +1,9 @@
+{
+  "stringable": {"exit": 0, "stdout": "base base <base> other\ndetail detail <detail> other\n", "stderr": ""},
+  "views": {"exit": 0, "stdout": "2 8\n"},
+  "forward": {"exit": 0, "stdout": "direct\nindirect\n"},
+  "family": {"exit": 0, "stdout": "dog dog dog\npuppy puppy puppy\n"},
+  "final": {"exit": 0, "stdout": "83\n", "c_count": {"xrt_native_class_is(": 0}},
+  "local": {"exit": 0, "stdout": "10 0 12 13 14\n11 -1 12 13 14\n12 -2 12 13 14\n13 -3 12 13 14\n0 1 2 3 4\n1 1 2 3 4\n2 1 2 3 4\n3 1 2 3 4\n"},
+  "imported": {"exit": 0, "stdout": "10 0 12 13 14\n11 -1 12 13 14\n12 -2 12 13 14\n13 -3 12 13 14\n"}
+}

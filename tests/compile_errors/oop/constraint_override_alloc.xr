@@ -1,0 +1,11 @@
+interface Meter { size(n: i64) -> i64 }
+class Plain implements Meter {
+    @strict(alloc)
+    size(n: i64) -> i64 { return n }
+}
+class Allocating extends Plain {
+    override size(n: i64) -> i64 { return len(n.toString()) }
+}
+fn sample<T: Meter>(m: T) -> i64 { return m.size(42) }
+const m: Plain = Allocating()
+print(sample(m))

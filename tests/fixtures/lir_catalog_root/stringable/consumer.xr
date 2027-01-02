@@ -1,4 +1,4 @@
-import {Base, Record, make} from "std/time/stringable_provider"
+import {Base, Parent, Record, describe, make} from "std/time/stringable_provider"
 
 @strict(suspend)
 fn text(value: Base) -> string {
@@ -17,3 +17,17 @@ fn observe() -> Base {
 use(observe())
 print("<${observe()}>")
 print("${Record{text: "record"}}")
+
+fn both<T: Stringable>(value: T) {
+    const display = value.toString
+    print(value.toString(), display())
+}
+both(make())
+print(describe(make()))
+
+class Local extends Parent {
+    override toString() -> string { return "local" }
+}
+const local: Parent = Local()
+both(local)
+print(string(local))

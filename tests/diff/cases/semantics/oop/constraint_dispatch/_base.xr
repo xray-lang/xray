@@ -1,0 +1,8 @@
+import { Probe, Fault } from "./_calls"
+export open class Base implements Probe {
+    read(n: i64) -> i64 { return n }
+    check() throws(Fault) -> i64 { return 1 }
+    suspend fn waitFor() -> i64 { return 2 }
+    rows() -> Iterator<i64> { yield 3 }
+    tagged<U>(tag: U) -> i64 { return this.read(4) }
+}

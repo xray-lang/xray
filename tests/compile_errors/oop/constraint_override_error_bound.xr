@@ -1,0 +1,11 @@
+enum Fault { Rejected }
+interface Source { read() -> i64 }
+class Plain implements Source {
+    read() -> i64 { return 1 }
+}
+class Wider extends Plain {
+    override read() throws(Fault) -> i64 { throw Fault.Rejected }
+}
+fn sample<T: Source>(source: T) -> i64 { return source.read() }
+const source: Plain = Wider()
+print(sample(source))

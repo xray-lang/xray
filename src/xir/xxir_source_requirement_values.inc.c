@@ -19,6 +19,26 @@ typedef struct SourceRequirementHelper {
     SourceSubstitution substitution;
     XrXirType receiver, signature;
 } SourceRequirementHelper;
+/* A method value forwards the whole call. A dispatch witness has already
+ * bound its receiver and forwards the remaining parameters. */
+static bool source_requirement_forward(SourceContext *ctx, XrXirInstruction call) {
+    const XrXirFunction *function = &ctx->functions[ctx->function];
+    uint32_t first = call.op == XR_XIR_CALL_INDIRECT;
+    XR_DCHECK(function->parameter_count, "a requirement always has a receiver");
+    uint32_t count = function->parameter_count - first;
+    SourceValue *arguments = count ? source_alloc(ctx, count, sizeof(*arguments)) : NULL;
+    if (count && !arguments) return false;
+    for (uint32_t p = 0; p < count; ++p) {
+        if (!(p % 64) && !source_request_poll(ctx, NULL)) return false;
+        arguments[p] = (SourceValue){.id=p + first, .type=function->parameters[p + first]};
+    }
+    SourceValue result;
+    if (!source_recipe_group(ctx, call, arguments, count, &result) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_RETURN, .type=XR_XIR_UNIT,
+            .args={call.type == XR_XIR_UNIT ? 0 : result.id}}, NULL)) return false;
+    ctx->returned = true;
+    return finish_body(ctx);
+}
 static bool source_requirement_helper_body(SourceContext *ctx, SourceNode *site,
     const SourceRequirementHelper *request) {
     XrXirType signature;
@@ -26,24 +46,10 @@ static bool source_requirement_helper_body(SourceContext *ctx, SourceNode *site,
         request->selected.application,request->substitution,&signature)) return false;
     if (signature != request->signature)
         return source_fail(ctx,site,XR_XIR_BAD_STRUCTURE,"bound requirement signature changed");
-    const XrXirFunction *function = &ctx->functions[ctx->function];
-    uint32_t count = function->parameter_count;
-    SourceValue *arguments = source_alloc(ctx,count,sizeof(*arguments));
-    if (!arguments) return false;
-    for (uint32_t p = 0; p < count; ++p) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        arguments[p] = (SourceValue){.id=p,.type=function->parameters[p],.place={0}};
-    }
-    XrXirInstruction call = {XR_XIR_CALL_REQUIREMENT,function->result,{0},{0},
+    XrXirInstruction call = {XR_XIR_CALL_REQUIREMENT,ctx->functions[ctx->function].result,{0},{0},
         xr_xir_requirement(request->selected.application.declaration,request->selected.member),{0}};
-    SourceValue result;
-    if (!source_type_arguments(ctx,site,request->substitution.types,
-            request->substitution.count,&call) ||
-        !source_recipe_group(ctx,call,arguments,count,&result) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,
-            {function->result == XR_XIR_UNIT ? 0 : result.id,0},{0},0,{0}},NULL)) return false;
-    ctx->returned = true;
-    return finish_body(ctx);
+    return source_type_arguments(ctx, site, request->substitution.types, request->substitution.count, &call) &&
+        source_requirement_forward(ctx, call);
 }
 static bool source_requirement_helper(SourceContext *ctx, SourceNode *site,
     const SourceRequirementHelper *request, uint32_t *output) {

@@ -14,6 +14,10 @@ export fn make() -> Base {
     return Child()
 }
 
+export fn describe(value: Base) -> string {
+    return value.toString()
+}
+
 export fn slowly() -> string {
     time.sleep(1)
     return "slow"
@@ -27,4 +31,9 @@ export class Bare {
 export struct Record implements Stringable {
     text: string
     toString() -> string { return this.text }
+    other() -> string { return "other" }
+}
+
+export open class Parent implements Stringable {
+    toString() -> string { return "parent" }
 }
