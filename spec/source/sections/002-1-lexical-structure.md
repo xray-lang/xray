@@ -103,7 +103,18 @@ IdContinue ::= IdStart | '0'..'9'
 ```
 <!-- /xr-source -->
 
-输入先经过严格 UTF-8 校验；随后 scanner 把非 ASCII UTF-8 字节序列作为标识符的一部分。因此 `中文`、`café` 都是合法标识符。当前 scanner 不做 Unicode XID 分类或 NFC 规范化，视觉等价但编码不同的名字仍是不同标识符。
+输入先经过严格 UTF-8 校验。标识符可以使用各种文字的字母，因此 `中文`、`café` 都是合法标识符。scanner 不做 Unicode XID 分类或 NFC 规范化，视觉等价但编码不同的名字仍是不同标识符。
+
+下面这些字符只能出现在字符串、rune 字面量和注释里。它们容易被当成语言自己的标点，或者根本看不见，所以写在别处就是错误。报错会给出该写的 ASCII 字符（有唯一对应时）：
+
+| 范围 | 内容 |
+|---|---|
+| U+FF01–U+FF64、U+FFE0–U+FFEE | 全角 ASCII（`，`、`（`、`；`、`＋`，也包括全角数字和字母）、半角中日标点、全角货币等符号 |
+| U+3000–U+3004、U+3008–U+3020 | 中日标点：`、`、`。`、`《》`、`【】`、全角空格等；`々`、`〆`、`〇` 是字母，不在内 |
+| U+2000–U+206F | 弯引号、各种破折号、省略号、不同宽度的空格、零宽字符、书写方向控制符 |
+| U+2190–U+22FF、U+00D7、U+00F7 | 箭头和数学符号，如 `→`、`≤`、`≠`、`×`、`÷` |
+| U+FE10–U+FE19、U+FE30–U+FE6F | 中日标点的竖排形式和小写形式 |
+| U+0080–U+00A0、U+00AD、U+FEFF、U+FFF9–U+FFFD | 控制字符、不换行空格、软连字符、不在文件开头的字节顺序标记、替换字符 |
 
 **保留约束**：标识符不能与保留关键字相同（见 §1.5）；可与**上下文敏感关键字**相同（如 `from`、`to`、`ref`、`move`、`isolated`、`after` 可作为普通标识符）。
 
@@ -734,7 +745,18 @@ IdContinue ::= IdStart | '0'..'9'
 ```
 <!-- /xr-source -->
 
-After strict input validation, the scanner accepts non-ASCII UTF-8 byte sequences as identifier content, so `中文` and `café` are valid identifiers. The current scanner does not apply Unicode XID classification or NFC normalization; visually equivalent but differently encoded names remain distinct.
+The input is first strictly validated as UTF-8. An identifier may use the letters of any script, so `中文` and `café` are valid identifiers. The scanner applies no Unicode XID classification and no NFC normalization; visually equivalent but differently encoded names remain distinct.
+
+The following characters can stand only in a string, a rune literal or a comment. They are easily taken for the punctuation of the language, or cannot be seen at all, so anywhere else they are an error. The message names the ASCII text to write when there is exactly one:
+
+| Range | Content |
+|---|---|
+| U+FF01–U+FF64, U+FFE0–U+FFEE | full-width ASCII (`，`, `（`, `；`, `＋`, also full-width digits and letters), half-width CJK punctuation, full-width currency and other signs |
+| U+3000–U+3004, U+3008–U+3020 | CJK punctuation: `、`, `。`, `《》`, `【】`, the ideographic space and others; `々`, `〆` and `〇` are letters and stay allowed |
+| U+2000–U+206F | curly quotation marks, dashes, the ellipsis, spaces of other widths, zero-width characters, marks of writing direction |
+| U+2190–U+22FF, U+00D7, U+00F7 | arrows and mathematical signs such as `→`, `≤`, `≠`, `×`, `÷` |
+| U+FE10–U+FE19, U+FE30–U+FE6F | vertical and small forms of CJK punctuation |
+| U+0080–U+00A0, U+00AD, U+FEFF, U+FFF9–U+FFFD | control characters, the no-break space, the soft hyphen, a byte order mark that does not start the file, the replacement character |
 
 **Reservation rule**: identifiers cannot collide with reserved keywords (see §1.5); they **may** collide with **context-sensitive keywords** (such as `from`, `to`, `ref`, `move`, `isolated`, `after`).
 

@@ -1,0 +1,14 @@
+--> 1:19
+`，` (U+FF0C) can stand only in a string or a comment; write `,`
+
+--> 2:9
+`（` (U+FF08) can stand only in a string or a comment; write `(`
+
+--> 3:11
+`：` (U+FF1A) can stand only in a string or a comment; write `:`
+
+--> 4:7
+`“` (U+201C) can stand only in a string or a comment; write `"`
+
+--> 5:20
+`≥` (U+2265) can stand only in a string or a comment; write `>=`

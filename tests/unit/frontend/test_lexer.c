@@ -12,6 +12,7 @@
 #include "lexer_fixture_owner.h"
 #include "base/xutf8.h"
 #include "xlex.h"
+#include "xlookalike.h"
 
 /* ========== Helper Functions ========== */
 
@@ -353,6 +354,62 @@ TEST(lexer_identifiers) {
 
     t = scan_single("override");
     assert_token(t, TK_NAME, "override");
+}
+
+/* ========== Characters That Are Taken for Others ========== */
+
+TEST(lexer_lookalike_ends_a_name_and_says_what_was_meant) {
+    static const struct { const char *character, *message; } cases[] = {
+        {"\xEF\xBC\x88", "`\xEF\xBC\x88` (U+FF08) can stand only in a string or a comment; write `(`"},
+        {"\xEF\xBC\x9B", "`\xEF\xBC\x9B` (U+FF1B) can stand only in a string or a comment; write `;`"},
+        {"\xE3\x80\x82", "`\xE3\x80\x82` (U+3002) can stand only in a string or a comment; write `.`"},
+        {"\xE2\x80\x9C", "`\xE2\x80\x9C` (U+201C) can stand only in a string or a comment; write `\"`"},
+        {"\xE2\x89\xA4", "`\xE2\x89\xA4` (U+2264) can stand only in a string or a comment; write `<=`"},
+        {"\xEF\xBC\x91", "`\xEF\xBC\x91` (U+FF11) can stand only in a string or a comment; write `1`"},
+        {"\xEF\xBC\x83", "`\xEF\xBC\x83` (U+FF03) can stand only in a string or a comment"},
+        {"\xE2\x80\x94", "`\xE2\x80\x94` (U+2014) can stand only in a string or a comment"},
+        {"\xC2\xA0", "a space of another kind (U+00A0) stands here; write an ordinary space"},
+        {"\xE3\x80\x80", "a space of another kind (U+3000) stands here; write an ordinary space"},
+        {"\xE2\x80\x8B", "a character that nobody can see (U+200B) stands here; take it out"},
+        {"\xEF\xBB\xBF", "a character that nobody can see (U+FEFF) stands here; take it out"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+        char source[32];
+        snprintf(source, sizeof(source), "a%sb", cases[i].character);
+        Scanner scanner;
+        lexer_scanner_open(&scanner, source, false);
+        assert_token(xr_scanner_scan(&scanner), TK_NAME, "a");
+        assert_error_token(xr_scanner_scan(&scanner), cases[i].character, cases[i].message);
+        assert_token(xr_scanner_scan(&scanner), TK_NAME, "b");
+        ASSERT_EQ_INT(xr_scanner_scan(&scanner).type, TK_EOF);
+    }
+}
+
+/* Every full-width form is refused, and what it is replaced by is its ASCII twin. */
+TEST(lexer_lookalike_full_width_forms) {
+    for (uint32_t ascii = 0x21; ascii < 0x7F; ++ascii) {
+        char source[8] = {0};
+        XrLookalike found = {0};
+        const int length = xr_utf8_encode(ascii + 0xFEE0, source);
+        ASSERT_TRUE(xr_lookalike_at(source, source + length, &found));
+        ASSERT_EQ_INT(found.length, length);
+        const char expected[2] = {(char) ascii, 0};
+        if (strchr("#$\\`", (int) ascii)) ASSERT_TRUE(found.replacement == NULL);
+        else ASSERT_TRUE(found.replacement != NULL && strcmp(found.replacement, expected) == 0);
+    }
+}
+
+TEST(lexer_lookalike_leaves_letters_strings_and_comments) {
+    static const char *const names[] = {
+        "\xE4\xB8\xAD\xE6\x96\x87", "caf\xC3\xA9", "\xD0\xB0\xD0\xB1", "\xED\x95\x9C\xEA\xB8\x80",
+        "\xE3\x81\x8C\xE3\x83\xBC", "\xE3\x80\x85", "\xE3\x80\x87", "\xC2\xB5x"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(*names); ++i) assert_token(scan_single(names[i]), TK_NAME, names[i]);
+    Scanner scanner;
+    lexer_scanner_open(&scanner, "// \xEF\xBC\x88\n/* \xE2\x80\x9C */ \"\xEF\xBC\x8C\xC2\xA0\" r\"\xE3\x80\x82\" '\xEF\xBC\x9F'", false);
+    ASSERT_EQ_INT(xr_scanner_scan(&scanner).type, TK_LITERAL_STRING);
+    ASSERT_EQ_INT(xr_scanner_scan(&scanner).type, TK_RAW_STRING);
+    ASSERT_EQ_INT(xr_scanner_scan(&scanner).type, TK_LITERAL_RUNE);
+    ASSERT_EQ_INT(xr_scanner_scan(&scanner).type, TK_EOF);
 }
 
 /* ========== Special Token Tests ========== */
@@ -850,6 +907,11 @@ static void run_all_tests(void) {
     RUN_TEST_SUITE("EOF Handling");
     RUN_TEST(lexer_empty_source);
     RUN_TEST(lexer_whitespace_only);
+
+    RUN_TEST_SUITE("Characters That Are Taken for Others");
+    RUN_TEST(lexer_lookalike_ends_a_name_and_says_what_was_meant);
+    RUN_TEST(lexer_lookalike_full_width_forms);
+    RUN_TEST(lexer_lookalike_leaves_letters_strings_and_comments);
 
     RUN_TEST_SUITE("Multi-line Token Position (L-02)");
     RUN_TEST(lexer_multiline_string_start_position);

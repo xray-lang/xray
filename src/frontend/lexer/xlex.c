@@ -14,6 +14,7 @@
 #include <assert.h>
 #include <string.h>
 #include "xlex.h"
+#include "xlookalike.h"
 #include "../../base/xchecks.h"
 #include "../../base/xutf8.h"
 #include "../../base/xchar_class.h"
@@ -527,8 +528,23 @@ static XrTokenType identifier_type(Scanner *scanner) {
     return TK_NAME;
 }
 
+/* A name ends where a character stands that only looks like one of the language. */
+static bool at_lookalike(Scanner *scanner, const char *at) {
+    XrLookalike found;
+    return at < scanner->end && (unsigned char) scanner_read(scanner, at) >= 0x80 && xr_lookalike_at(at, scanner->end, &found);
+}
+static Token lookalike_token(Scanner *scanner) {
+    XrLookalike found;
+    if (!xr_lookalike_at(scanner->start, scanner->end, &found)) return error_token(scanner, "Unknown character");
+    char *message = xr_arena_alloc(scanner->arena, XR_LOOKALIKE_TEXT);
+    if (xr_compiler_arena_capture_status(scanner->arena, scanner->state) != XR_COMPILE_RESOURCE_OK) return (Token) {.type = TK_EOF};
+    xr_lookalike_message(&found, scanner->start, message);
+    scanner->current = scanner->start + found.length;
+    return error_token(scanner, message);
+}
+
 static Token identifier(Scanner *scanner) {
-    while (XR_IS_IDENT(peek(scanner))) {
+    while (XR_IS_IDENT(peek(scanner)) && !at_lookalike(scanner, scanner->current)) {
         advance(scanner);
     }
     return make_token(scanner, identifier_type(scanner));
@@ -1127,6 +1143,7 @@ Token xr_scanner_scan(Scanner *scanner) {
         return error_token(scanner, "single-quoted raw strings were removed; use r\"...\"");
     }
 
+    if (at_lookalike(scanner, scanner->start)) return lookalike_token(scanner);
     // Identifier or keyword (ASCII alpha, underscore, or UTF-8 lead byte)
     if (XR_IS_ALPHA(c) || c == '_' || (unsigned char) c >= 0x80) {
         return identifier(scanner);

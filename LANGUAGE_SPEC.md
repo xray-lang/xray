@@ -208,7 +208,18 @@ IdContinue ::= IdStart | '0'..'9'
 ```
 <!-- /xr-source -->
 
-After strict input validation, the scanner accepts non-ASCII UTF-8 byte sequences as identifier content, so `中文` and `café` are valid identifiers. The current scanner does not apply Unicode XID classification or NFC normalization; visually equivalent but differently encoded names remain distinct.
+The input is first strictly validated as UTF-8. An identifier may use the letters of any script, so `中文` and `café` are valid identifiers. The scanner applies no Unicode XID classification and no NFC normalization; visually equivalent but differently encoded names remain distinct.
+
+The following characters can stand only in a string, a rune literal or a comment. They are easily taken for the punctuation of the language, or cannot be seen at all, so anywhere else they are an error. The message names the ASCII text to write when there is exactly one:
+
+| Range | Content |
+|---|---|
+| U+FF01–U+FF64, U+FFE0–U+FFEE | full-width ASCII (`，`, `（`, `；`, `＋`, also full-width digits and letters), half-width CJK punctuation, full-width currency and other signs |
+| U+3000–U+3004, U+3008–U+3020 | CJK punctuation: `、`, `。`, `《》`, `【】`, the ideographic space and others; `々`, `〆` and `〇` are letters and stay allowed |
+| U+2000–U+206F | curly quotation marks, dashes, the ellipsis, spaces of other widths, zero-width characters, marks of writing direction |
+| U+2190–U+22FF, U+00D7, U+00F7 | arrows and mathematical signs such as `→`, `≤`, `≠`, `×`, `÷` |
+| U+FE10–U+FE19, U+FE30–U+FE6F | vertical and small forms of CJK punctuation |
+| U+0080–U+00A0, U+00AD, U+FEFF, U+FFF9–U+FFFD | control characters, the no-break space, the soft hyphen, a byte order mark that does not start the file, the replacement character |
 
 **Reservation rule**: identifiers cannot collide with reserved keywords (see §1.5); they **may** collide with **context-sensitive keywords** (such as `from`, `to`, `ref`, `move`, `isolated`, `after`).
 
