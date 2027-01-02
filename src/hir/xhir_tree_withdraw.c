@@ -149,7 +149,8 @@ static void empty(Withdrawal *w, XrHirId node, bool ends) {
         empty(w, declared, ends);
     if (row->kind == XR_HIR_NODE_IMPORT) {
         const XrHirImport *import = (const XrHirImport *)w->tree->tables[XR_HIR_TABLE_IMPORTS].rows + (row->data - 1);
-        for (uint32_t i = 0; i < (import->member_count ? import->member_count : 1); ++i)
+        const uint32_t count = import->member_count ? import->member_count : 1;
+        for (uint32_t i = 0; import->first_definition && i < count; ++i)
             drop_name(w, import->first_definition + i);
     }
     mark_under(w, node);

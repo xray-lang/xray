@@ -159,6 +159,35 @@ TEST(a_name_goes_without_its_import) {
         "other", ".px.-."));
 }
 
+/* A partial syntax tree can contain an import that never introduced names.
+ * Build the tree directly so the parser cannot discard the item first. */
+TEST(an_unbound_import_has_no_names_to_remove) {
+    ImportMember members[] = {{.name = "abs"}, {.name = "min"}};
+    for (int count = 0; count <= 2; count += 2) {
+        AstNode item = {.type = AST_IMPORT_STMT, .node_id = 1,
+            .as.import_stmt = {.module_name = "math", .members = members, .member_count = count}};
+        AstNode *inside[] = {&item};
+        AstNode block = {.type = AST_BLOCK, .node_id = 2, .as.block = {.statements = inside, .count = 1}};
+        AstNode *top[] = {&block};
+        AstNode program = {.type = AST_PROGRAM, .node_id = 3, .as.program = {.statements = top, .count = 1}};
+        Source source = {.program = &program};
+        XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
+        ASSERT(xr_compile_resources_new(&limits, &source.resources) == XR_COMPILE_RESOURCE_OK);
+        ASSERT(source_build(&source, NULL) == XR_COMPILE_RESOURCE_OK);
+        ASSERT(source.view->syntax_node_count && source.view->import_count == 1);
+        ASSERT(!source.view->imports[0].first_definition);
+        const XrHirId at = source.view->syntax_nodes[0];
+        ASSERT(at && source.view->nodes[at - 1].kind == XR_HIR_NODE_IMPORT);
+        const XrHirMistake mistake = {.node = at};
+        bool taken = false;
+        ASSERT(xr_hir_tree_withdraw(source.tree, &mistake, 1, false, &taken) == XR_COMPILE_RESOURCE_OK && taken);
+        ASSERT(source.view->nodes[at - 1].kind == XR_HIR_NODE_POISON);
+        ASSERT(source.view->nodes[at - 1].flags & XR_HIR_FLAG_GONE);
+        ASSERT(xr_hir_tree_withdraw(source.tree, &mistake, 1, false, &taken) == XR_COMPILE_RESOURCE_OK && !taken);
+        source_close(&source);
+    }
+}
+
 int main(void) {
     RUN_TEST_SUITE("Mistakes taken out of the tree");
     RUN_TEST(what_uses_a_name_goes_with_it);
@@ -168,6 +197,7 @@ int main(void) {
     RUN_TEST(a_method_goes_alone_unless_others_answer_for_it);
     RUN_TEST(a_test_that_is_gone_proves_nothing);
     RUN_TEST(a_name_goes_without_its_import);
+    RUN_TEST(an_unbound_import_has_no_names_to_remove);
     printf("\n%d of %d passed\n", xr_tests_passed, xr_tests_run);
     return xr_tests_failed || xr_tests_passed != xr_tests_run;
 }

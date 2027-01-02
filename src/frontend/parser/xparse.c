@@ -2175,9 +2175,7 @@ AstNode *xr_parse_single_var_declaration(Parser *parser, int is_const) {
     return node;
 }
 
-// Parse block: { ... }
-AstNode *xr_parse_block(Parser *parser) {
-    if (!xr_parser_healthy(parser)) return NULL;
+static AstNode *parse_block_contents(Parser *parser) {
     bool saved_tail = parser->block_tail_value_observed;
     parser->block_tail_value_observed = parser->match_value_block_pending;
     parser->match_value_block_pending = false;
@@ -2250,4 +2248,12 @@ AstNode *xr_parse_block(Parser *parser) {
     return block;
 }
 
-// Control flow parsing moved to xparse_stmt.c
+/* Every block introduces a local scope, including method bodies and
+ * control flow in the entry module. Restore it on error paths too. */
+AstNode *xr_parse_block(Parser *parser) {
+    if (!xr_parser_healthy(parser)) return NULL;
+    ++parser->scope_depth;
+    AstNode *block = parse_block_contents(parser);
+    --parser->scope_depth;
+    return block;
+}

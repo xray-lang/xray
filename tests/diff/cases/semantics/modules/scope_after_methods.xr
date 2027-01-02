@@ -1,0 +1,15 @@
+struct Point {
+    x: i64
+    size() -> i64 {
+        fn twice(n: i64) -> i64 { return n * 2 }
+        return twice(this.x)
+    }
+}
+enum Side {
+    Left
+    size() -> i64 { return 1 }
+}
+
+import { add } from "./_mathlib"
+export fn sum() -> i64 { return add(Point{ x: 2 }.size(), Side.Left.size()) }
+print(sum())

@@ -1,4 +1,5 @@
 {
+  "scope_after_methods": {"exit": 0, "stdout": "5\n"},
   "imported_struct_slice": {"stdout": "0.03111111111111111\n"},
   "branching_constructor_of_imported_parent": {
     "stdout": "reading 1\n1 m\nreading 4\n4 none false 1\nreading 10\n10 max true 3\nreading 10\n10 max true 4\nreading 7\n7 probe false 1\nreading 10\n10 probe of max true 3\nreading 20\n20 probe of max true 2\n"

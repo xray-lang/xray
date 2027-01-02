@@ -1315,7 +1315,6 @@ AstNode *xr_parse_arrow_function_body(Parser *parser, XrParamNode **params, int 
     if (!xr_parser_healthy(parser)) return NULL;
     AstNode *body;
 
-    parser->scope_depth++;
     if (xr_parser_match(parser, TK_LBRACE)) {
         // Block body: => { ... }
         do {
@@ -1326,10 +1325,7 @@ AstNode *xr_parse_arrow_function_body(Parser *parser, XrParamNode **params, int 
         // Expression body: => expr (auto-wrap in return)
         AstNode *expr = xr_parse_expression(parser);
         if (!xr_parser_healthy(parser)) return NULL;
-        if (!expr) {
-            parser->scope_depth--;
-            return NULL;
-        }
+        if (!expr) return NULL;
 
         // return_stmt shallow-copies values into the AST node; must be arena.
         AstNode **values =
@@ -1347,8 +1343,6 @@ AstNode *xr_parse_arrow_function_body(Parser *parser, XrParamNode **params, int 
         if (body->line == expr->line) body->column = expr->column;
         xr_ast_block_add(parser->compiler_session, body, return_stmt);
     }
-
-    parser->scope_depth--;
 
     // params ownership transferred to func_expr
     return xr_ast_function_expr(parser->compiler_session, params, param_count, body, line);
@@ -1426,11 +1420,8 @@ AstNode *xr_parse_fn_expression(Parser *parser) {
         xr_parser_consume(parser, TK_LBRACE, "fn function body must use braces { }");
         if (!xr_parser_healthy(parser)) return NULL;
     } while (0);
-    parser->scope_depth++;
     AstNode *body = xr_parse_block(parser);
     if (!xr_parser_healthy(parser)) return NULL;
-    parser->scope_depth--;
-
     AstNode *func_expr =
         xr_ast_function_expr(parser->compiler_session, params, param_count, body, line);
     if (!xr_parser_healthy(parser)) return NULL;

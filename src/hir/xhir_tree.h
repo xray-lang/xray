@@ -524,7 +524,7 @@ typedef struct XrHirImport {
     XrHirTextId specifier;
     uint32_t end_line, end_column; /* right after the specifier */
     XrHirDefId module;             /* zero while unknown */
-    XrHirDefId first_definition;
+    XrHirDefId first_definition;   /* zero when this item introduced no names */
     uint32_t first_member, member_count; /* selected names; none for the whole module */
     bool whole;                    /* EXPORT: written with `*` */
 } XrHirImport;

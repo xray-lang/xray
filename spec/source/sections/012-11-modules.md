@@ -46,7 +46,7 @@ main = "src/main.xr"
 
 ### 11.3 `import` 语法
 
-`import` 声明**只能出现在模块顶层**。在函数、类或任何嵌套作用域内使用 `import` 会产生编译错误。
+`import` 声明**只能出现在模块顶层**。在函数体、方法体或其他嵌套块中使用 `import` 会在该关键字处报错。结构体、枚举和类的方法遵循同一规则。
 
 <!-- xr-source:grammar 012-11-modules-grammar-01 -->
 ```ebnf
@@ -103,7 +103,7 @@ import { publicFn } from "./modules/mod_a"
 
 `export class` 允许别的文件使用该类。要让别的文件继承，还要写 `export open class`（§5.3）。重导出不改变继承范围。
 
-`export` 可见性**只能出现在模块顶层声明上**。跨模块重导出仍是独立声明：
+`export` 可见性**只能出现在模块顶层声明上**。在方法体或其他嵌套块中使用 `export` 会在该关键字处报错。跨模块重导出仍是独立声明。
 
 <!-- xr-source:grammar 012-11-modules-grammar-02 -->
 ```ebnf
@@ -239,7 +239,7 @@ The top-level key `overflow-checks`, written before `[package]`, is `"off"`, `"r
 
 ### 11.3 `import` Syntax
 
-`import` declarations **must appear at the module top level**. Using `import` inside a function, class, or any nested scope is a compile error.
+`import` declarations **must appear at the module top level**. An `import` in a function body, method body or any other nested block is a compile error at the keyword. The same rule applies to struct, enum and class methods.
 
 <!-- xr-source:grammar 012-11-modules-grammar-01 -->
 ```ebnf
@@ -295,7 +295,7 @@ Quoting is only how text that is not an identifier gets written, which is why a 
 
 `export class` permits use from other files. To allow subclasses there, write `export open class` (§5.3). Re-exporting preserves the original inheritance scope.
 
-`export` visibility **must appear on a module-level declaration**. Cross-module re-exports remain declarations of their own:
+`export` visibility **must appear on a module-level declaration**. An `export` in a method body or any other nested block is a compile error at the keyword. Cross-module re-exports remain declarations of their own.
 
 <!-- xr-source:grammar 012-11-modules-grammar-02 -->
 ```ebnf

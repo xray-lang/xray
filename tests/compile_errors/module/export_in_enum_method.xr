@@ -1,0 +1,9 @@
+enum Side {
+    Left
+    size() -> i64 {
+        export
+        const unit = 1
+        return unit
+    }
+}
+print(Side.Left.size())

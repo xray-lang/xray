@@ -1241,12 +1241,8 @@ AstNode *xr_parse_function_declaration(Parser *parser) {
             xr_parser_consume(parser, TK_LBRACE, "function body must use braces { }");
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
-        parser->scope_depth++;
-        do {
-            body = xr_parse_block(parser);
-            if (!xr_parser_healthy(parser)) return NULL;
-        } while (0);
-        parser->scope_depth--;
+        body = xr_parse_block(parser);
+        if (!xr_parser_healthy(parser)) return NULL;
     }
 
     // If has destructure params, insert destructure code at function body start
@@ -2225,27 +2221,14 @@ static AstNode *parse_names_of_one_type(Parser *parser) {
 AstNode *xr_parse_declaration(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_declaration: NULL parser");
-    // Module system (only allowed at top level)
-    if (xr_parser_match(parser, TK_IMPORT)) {
-        if (parser->scope_depth > 0) {
-            do {
-                xr_parser_error(parser, "'import' must appear at module top level");
-                if (!xr_parser_healthy(parser)) return NULL;
-            } while (0);
+    if (xr_parser_match(parser, TK_IMPORT) || xr_parser_match(parser, TK_EXPORT)) {
+        const bool importing = parser->previous.type == TK_IMPORT;
+        if (parser->scope_depth) {
+            xr_parser_error_at_previous(parser, importing ? "'import' must appear at module top level" :
+                                                          "'export' must appear at module top level");
             return NULL;
         }
-        return xr_parse_import_declaration(parser);
-    }
-
-    if (xr_parser_match(parser, TK_EXPORT)) {
-        if (parser->scope_depth > 0) {
-            do {
-                xr_parser_error(parser, "'export' must appear at module top level");
-                if (!xr_parser_healthy(parser)) return NULL;
-            } while (0);
-            return NULL;
-        }
-        return xr_parse_export_declaration(parser);
+        return importing ? xr_parse_import_declaration(parser) : xr_parse_export_declaration(parser);
     }
 
     bool unsafe_extern = current_starts_unsafe_extern(parser);

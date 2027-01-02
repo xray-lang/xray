@@ -1,0 +1,4 @@
+if (true) {
+    import { abs } from math
+    print(1)
+}

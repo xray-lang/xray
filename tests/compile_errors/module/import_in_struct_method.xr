@@ -1,0 +1,8 @@
+struct Point {
+    x: i64
+    area() -> i64 {
+        import math
+        return this.x
+    }
+}
+print(Point{ x: 1 }.area())

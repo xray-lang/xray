@@ -8028,7 +8028,7 @@ The top-level key `overflow-checks`, written before `[package]`, is `"off"`, `"r
 
 ### 11.3 `import` Syntax
 
-`import` declarations **must appear at the module top level**. Using `import` inside a function, class, or any nested scope is a compile error.
+`import` declarations **must appear at the module top level**. An `import` in a function body, method body or any other nested block is a compile error at the keyword. The same rule applies to struct, enum and class methods.
 
 <!-- xr-source:grammar 012-11-modules-grammar-01 -->
 ```ebnf
@@ -8084,7 +8084,7 @@ Quoting is only how text that is not an identifier gets written, which is why a 
 
 `export class` permits use from other files. To allow subclasses there, write `export open class` (§5.3). Re-exporting preserves the original inheritance scope.
 
-`export` visibility **must appear on a module-level declaration**. Cross-module re-exports remain declarations of their own:
+`export` visibility **must appear on a module-level declaration**. An `export` in a method body or any other nested block is a compile error at the keyword. Cross-module re-exports remain declarations of their own.
 
 <!-- xr-source:grammar 012-11-modules-grammar-02 -->
 ```ebnf

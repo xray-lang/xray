@@ -1,0 +1,8 @@
+enum Side {
+    Left
+    size() -> i64 {
+        import math
+        return 1
+    }
+}
+print(Side.Left.size())
